@@ -2,9 +2,8 @@
 BankLite — starter code for the Stubs & Mocks exercise.
 DO NOT modify this file. Write all tests in test_banklite.py.
 """
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import List, Optional
-
 
 # ── Data models ─────────────────────────────────────────────
 @dataclass
@@ -20,7 +19,6 @@ class FraudCheckResult:
     approved:     bool
     risk_score:   float       # 0.0 (safe) – 1.0 (certain fraud)
     reason:       str = ""
-
 
 # ── Collaborator interfaces (the real ones hit external systems)
 class PaymentGateway:
@@ -46,7 +44,6 @@ class AuditLog:
     def record(self, event: str, tx_id: str, details: dict) -> None:
         """Persists an audit event to the database."""
         raise NotImplementedError
-
 
 # ── Task 1: PaymentProcessor ─────────────────────────────────
 class PaymentProcessor:
@@ -76,7 +73,6 @@ class PaymentProcessor:
         else:
             self._audit.record("DECLINED", tx.tx_id, {"amount": tx.amount})
             return "declined"
-
 
 # ── Task 2: FraudAwareProcessor ──────────────────────────────
 class FraudAwareProcessor:
@@ -125,7 +121,6 @@ class FraudAwareProcessor:
             self._audit.record("DECLINED", tx.tx_id, {"amount": tx.amount})
             return "declined"
 
-
 # ── Task 3: StatementBuilder ─────────────────────────────────
 class TransactionRepository:
     def find_by_user(self, user_id: int) -> List[Transaction]:
@@ -151,3 +146,33 @@ class StatementBuilder:
             "total_charged": round(total, 2),
             "count":         len(txs),
         }
+
+# ── Stretch: CheckoutService with FeeCalculator ──────────────
+class FeeCalculator:
+    BASE_FEE_RATE  = 0.029
+    FIXED_FEE      = 0.30
+    INTL_SURCHARGE = 0.015
+
+    def processing_fee(self, amount: float, currency: str = "USD") -> float:
+        rate = self.BASE_FEE_RATE
+        if currency != "USD":
+            rate += self.INTL_SURCHARGE
+        return round(amount * rate + self.FIXED_FEE, 2)
+
+    def net_amount(self, amount: float, currency: str = "USD") -> float:
+        fee = self.processing_fee(amount, currency)
+        return round(amount - fee, 2)
+
+
+class CheckoutService:
+    def __init__(self, fee_calc: FeeCalculator, gateway: PaymentGateway):
+        self._fee_calc = fee_calc
+        self._gateway  = gateway
+
+    def checkout(self, tx: Transaction) -> dict:
+        fee    = self._fee_calc.processing_fee(tx.amount, tx.currency)
+        net    = self._fee_calc.net_amount(tx.amount, tx.currency)
+        status = "success" if self._gateway.charge(tx) else "declined"
+        return {"tx_id": tx.tx_id, "amount": tx.amount,
+                "fee": fee, "net": net, "status": status}
+
